@@ -23,13 +23,15 @@ audit log apply to them, the same as to changes made in the dcdash UI.
 
 ## Installation
 
-The gem is not on rubygems.org. Build it from this repository and install it into the Ruby
-that the smart proxy runs with:
+The gem is not on rubygems.org. Each release on GitHub has the gem attached. Download it and
+install it into the Ruby that the smart proxy runs with:
 
 ```sh
-gem build smart_proxy_dcdash.gemspec
+curl -LO https://github.com/joernott/dcdash-foreman_proxy/releases/download/v0.1.0/smart_proxy_dcdash-0.1.0.gem
 gem install --local smart_proxy_dcdash-0.1.0.gem
 ```
+
+To build the gem yourself, use `gem build smart_proxy_dcdash.gemspec`.
 
 Then tell the smart proxy's bundler to load the gem. Copy [bundler.d/dcdash.rb](bundler.d/dcdash.rb)
 to the smart proxy's `bundler.d` directory, for example `/usr/share/foreman-proxy/bundler.d/`

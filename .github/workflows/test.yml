@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # from release.yml: a release needs the tests to pass
 
 permissions:
   contents: read
@@ -40,3 +41,19 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - run: bundle exec rake test
+
+  gem:
+    name: Build gem
+    needs: [rubocop, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem build smart_proxy_dcdash.gemspec
+      - uses: actions/upload-artifact@v7
+        with:
+          name: smart_proxy_dcdash-gem
+          path: smart_proxy_dcdash-*.gem
+          retention-days: 7

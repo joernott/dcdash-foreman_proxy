@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the gem uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - unreleased
+
+### Added
 
 - dns_dcdash: create and remove A, AAAA, CNAME, PTR and SRV records through dcdash, in any
   zone of any dcdash DNS provider (Cloudflare, bind9, Active Directory).
