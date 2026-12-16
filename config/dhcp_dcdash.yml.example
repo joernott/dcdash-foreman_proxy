@@ -1,0 +1,32 @@
+---
+# Settings of the DHCP provider dhcp_dcdash (smart_proxy_dcdash). Enable it in dhcp.yml:
+#   :use_provider: dhcp_dcdash
+#   :server: dcdash.example.com      # only shown in Foreman
+#   :subnets: [192.0.2.0/255.255.255.0]   # optional: the subnets to manage; default: all
+# Copy this file to /etc/foreman-proxy/settings.d/dhcp_dcdash.yml (owner root, group
+# foreman-proxy, mode 0640).
+
+# URL of dcdash.
+:url: https://dcdash.example.com
+
+# API token for the REST API (see dns_dcdash.yml.example); the same token can be used.
+#:token: dcd_0123456789abcdef_...
+:token_file: /etc/foreman-proxy/dcdash.token
+
+# PEM file with the CA that signed dcdash's certificate; default: the system's CAs.
+#:ca_file: /etc/foreman-proxy/dcdash-ca.pem
+
+# Seconds to wait for dcdash.
+#:timeout: 30
+
+# dcdash DHCP servers (dhcp.servers[].name) to use, in order of preference; empty: all DHCPv4
+# servers the token's role may read, one of each HA group. A subnet belongs to the first server
+# that has it.
+#:servers:
+#  - dhcp4-a
+
+# How long the list of subnets is cached, in seconds.
+#:subnet_cache_seconds: 60
+
+# How long an address suggested by unused_ip isn't suggested again, in minutes.
+#:blacklist_duration_minutes: 30

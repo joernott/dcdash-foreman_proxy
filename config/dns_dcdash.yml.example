@@ -1,0 +1,37 @@
+---
+# Settings of the DNS provider dns_dcdash (smart_proxy_dcdash). Enable it in dns.yml:
+#   :use_provider: dns_dcdash
+# Copy this file to /etc/foreman-proxy/settings.d/dns_dcdash.yml (owner root, group
+# foreman-proxy, mode 0640).
+
+# URL of dcdash.
+:url: https://dcdash.example.com
+
+# API token for the REST API: created with
+#   sudo -u dcdash dcdash token create foreman-proxy --role foreman-proxy --api --days 366
+# Either the token itself or, better, a file that contains it (mode 0640, group foreman-proxy).
+#:token: dcd_0123456789abcdef_...
+:token_file: /etc/foreman-proxy/dcdash.token
+
+# PEM file with the CA that signed dcdash's certificate; default: the system's CAs.
+#:ca_file: /etc/foreman-proxy/dcdash-ca.pem
+
+# Seconds to wait for dcdash.
+#:timeout: 30
+
+# TTL of new records in seconds; default: dns_ttl of dns.yml. 0 uses the default of the DNS
+# provider in dcdash (for Cloudflare: automatic).
+#:ttl: 0
+
+# dcdash DNS providers to use, in order of preference; empty: all providers the token's role
+# may read. A record goes to the zone with the longest matching name.
+#:providers:
+#  - cloudflare-prod
+#  - bind-internal
+
+# Zones that several providers have (for example split DNS), pinned to one provider.
+#:zones:
+#  example.com: cloudflare-prod
+
+# How long the list of zones is cached, in seconds.
+#:zone_cache_seconds: 300

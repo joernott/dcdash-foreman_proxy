@@ -1,0 +1,34 @@
+plugins:
+  - rubocop-performance
+  - rubocop-rake
+
+AllCops:
+  TargetRubyVersion: 2.7
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - 'vendor/**/*'
+
+Layout/LineLength:
+  Max: 140
+
+Metrics:
+  Enabled: false
+
+Naming/MethodParameterName:
+  AllowedNames: [ip, id, l, r, s, o, sn]
+
+# The smart proxy's own code uses hash rockets for symbols (default_settings, record options),
+# keyword arguments use the short form.
+Style/HashSyntax:
+  Enabled: false
+
+Style/RescueModifier:
+  Enabled: false
+
+Style/StringLiterals:
+  Enabled: false
+
+Style/Documentation:
+  Exclude:
+    - 'test/**/*'

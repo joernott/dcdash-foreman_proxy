@@ -1,0 +1,173 @@
+# smart_proxy_dcdash
+
+DNS and DHCP providers for [Foreman's smart proxy](https://github.com/theforeman/smart-proxy) that
+use [dcdash](https://github.com/joernott/dcdash) instead of talking to a DNS or DHCP server
+directly.
+
+- **dns_dcdash** creates and removes DNS records in any zone that dcdash manages. Each record
+  goes to the DNS provider of its zone, so one smart proxy can, for example, write the forward
+  zone to Cloudflare and the reverse zones to a bind9 server.
+- **dhcp_dcdash** reads subnets, reservations and leases of the Kea servers in dcdash and
+  creates and deletes host reservations, with the boot options next-server and file name for
+  PXE. It can use subnets of several Kea servers.
+
+Every change goes through dcdash's REST API. That means dcdash's permission checks and its
+audit log apply to them, the same as to changes made in the dcdash UI.
+
+## Requirements
+
+- Smart proxy 3.0 or newer. Tested against smart-proxy 5.0 and the `develop` branch.
+- Ruby 2.7 or newer. The gem only uses the Ruby standard library.
+- dcdash 0.12 or newer, which adds API tokens for the REST API, the record filters and the
+  boot fields of reservations.
+
+## Installation
+
+The gem is not on rubygems.org. Build it from this repository and install it into the Ruby
+that the smart proxy runs with:
+
+```sh
+gem build smart_proxy_dcdash.gemspec
+gem install --local smart_proxy_dcdash-0.1.0.gem
+```
+
+Then tell the smart proxy's bundler to load the gem. Copy [bundler.d/dcdash.rb](bundler.d/dcdash.rb)
+to the smart proxy's `bundler.d` directory, for example `/usr/share/foreman-proxy/bundler.d/`
+on packaged installations, and restart the smart proxy.
+
+## Setting up dcdash
+
+1. Create a role for the smart proxy. It may only write the zones and subnets that Foreman
+   manages:
+
+   ```yaml
+   roles:
+     - name: foreman-proxy
+       groups: []
+       permissions:
+         - "dns:*:example.com:write"       # forward zones of the hosts
+         - "dns:*:*.in-addr.arpa:write"    # reverse zones
+         - "dhcp:dhcp4-a:10.15.*:write"    # subnets of the hosts
+   ```
+
+   The DNS provider has to see every zone it writes to, and the DHCP provider every subnet.
+   The `write` permission includes `read`.
+
+2. Create an API token that may use the REST API:
+
+   ```sh
+   sudo -u dcdash dcdash token create foreman-proxy --role foreman-proxy --api --days 366
+   ```
+
+   Store the token on the smart proxy, readable only by the smart proxy:
+
+   ```sh
+   install -m 0640 -o root -g foreman-proxy /dev/null /etc/foreman-proxy/dcdash.token
+   echo 'dcd_…' > /etc/foreman-proxy/dcdash.token
+   ```
+
+   Both providers can use the same token.
+
+Further details are in dcdash's documentation under "REST API and API tokens" (`docs/api.md`).
+
+## Configuration
+
+### DNS
+
+`/etc/foreman-proxy/settings.d/dns.yml`:
+
+```yaml
+---
+:enabled: https
+:use_provider: dns_dcdash
+```
+
+`/etc/foreman-proxy/settings.d/dns_dcdash.yml`
+(see [config/dns_dcdash.yml.example](config/dns_dcdash.yml.example)):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `:url` | — | URL of dcdash, for example `https://dcdash.example.com` |
+| `:token_file` | — | File that contains the API token (its first line) |
+| `:token` | — | The API token itself, if there is no `:token_file`. The smart proxy writes it to its debug log; prefer `:token_file` |
+| `:ca_file` | system CAs | PEM file with the CA of dcdash's certificate |
+| `:timeout` | `30` | Seconds to wait for dcdash |
+| `:ttl` | `dns_ttl` | TTL of new records in seconds; default: `dns_ttl` of dns.yml; `0` uses the default of the dcdash DNS provider (automatic for Cloudflare) |
+| `:providers` | all | dcdash DNS providers to use, in order of preference |
+| `:zones` | — | Zone → provider, for zones that several providers have |
+| `:zone_cache_seconds` | `300` | How long the list of zones is cached |
+
+A record goes to the zone that has the longest match with its name, out of the zones that the
+token's role may read. If several providers have that zone (split DNS), the first one in
+`:providers` is used, unless `:zones` pins the zone to a provider.
+
+### DHCP
+
+`/etc/foreman-proxy/settings.d/dhcp.yml`:
+
+```yaml
+---
+:enabled: https
+:use_provider: dhcp_dcdash
+:server: dcdash.example.com
+# Optional: the subnets to manage, as network/netmask; default: all subnets of the servers.
+#:subnets: [192.0.2.0/255.255.255.0]
+```
+
+`/etc/foreman-proxy/settings.d/dhcp_dcdash.yml`
+(see [config/dhcp_dcdash.yml.example](config/dhcp_dcdash.yml.example)):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `:url`, `:token_file`, `:token`, `:ca_file`, `:timeout` | | as for DNS |
+| `:servers` | all | dcdash DHCP servers to use, in order of preference |
+| `:subnet_cache_seconds` | `60` | How long the list of subnets is cached |
+| `:blacklist_duration_minutes` | `30` | How long a suggested free address isn't suggested again |
+
+If `:servers` is empty, the provider uses every DHCPv4 server the role may read, but only one
+server of each Kea HA pair (dcdash's `haGroup`). When two servers have the same subnet, the
+first server is used for it.
+
+## How it works
+
+### DNS
+
+- **Conflict checks** use the records in dcdash, not DNS lookups, so caches and split DNS
+  don't affect them. A record that already exists with the same value is accepted. If the name
+  has a different value, the smart proxy answers 409, as it does with its other providers.
+- **Names and values** are sent as fully qualified names with a trailing dot, so dcdash doesn't
+  append the zone to them.
+- **bind9 zones** are versioned by their SOA serial. If the zone changed between the lookup and
+  the change, the provider tries again, up to three times.
+- **Removing** a name removes all of its records of that type, except the records that dcdash
+  marks as read-only.
+
+### DHCP
+
+- **Only IPv4 host reservations** whose identifier is the MAC address (`hw-address`) are
+  shown to Foreman. Reservations by client ID or DUID are left alone.
+- **Boot options:** Foreman's `nextServer` and `filename` are stored in the reservation's
+  next-server and boot-file-name fields. A next server given as a host name is resolved to its
+  IPv4 address.
+- **Free addresses** (`unused_ip`) are chosen from the reservations and leases in dcdash. The
+  smart proxy may also ping candidate addresses (its `ping_free_ip` setting).
+- **Leases** can't be deleted. Reservations from Kea's configuration file are read-only in
+  dcdash, so they can't be deleted either.
+- **Vendor options** (`<vendor>…`) are not supported.
+
+## Development
+
+The tests run against the smart proxy from GitHub (branch `develop`, or `SMART_PROXY_BRANCH`):
+
+```sh
+bundle install
+bundle exec rake test
+bundle exec rubocop
+```
+
+Without a local Ruby, `scripts/test.sh` runs both in a `ruby:3.3` container (docker or
+podman).
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).

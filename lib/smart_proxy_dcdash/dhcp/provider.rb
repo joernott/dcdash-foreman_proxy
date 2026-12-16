@@ -1,0 +1,233 @@
+# frozen_string_literal: true
+
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+require 'ipaddr'
+require 'resolv'
+require 'time'
+require 'dhcp_common/server'
+
+module Proxy
+  module DHCP
+    module Dcdash
+      # Provider is the DHCP provider dhcp_dcdash: it reads subnets, reservations and leases
+      # of Kea servers through dcdash and creates and deletes host reservations there.
+      # Reservations are identified by their MAC address (hw-address), as Foreman does.
+      class Provider < ::Proxy::DHCP::Server
+        include ::Proxy::Log
+
+        # Kea's lease states as the smart proxy names them (ISC dhcpd's binding states).
+        LEASE_STATES = { 'assigned' => 'active', 'declined' => 'abandoned', 'expired' => 'free',
+                         'released' => 'free' }.freeze
+
+        attr_reader :client, :catalog
+
+        def initialize(client, catalog, managed_subnets, free_ips)
+          @client = client
+          @catalog = catalog
+          super('dcdash', managed_subnets, nil, free_ips)
+        end
+
+        def subnets
+          catalog.all.values.map(&:subnet).select { |s| managed?(s) }
+        end
+
+        def find_subnet(address)
+          ref = catalog.find(address)
+          ref && managed?(ref.subnet) ? ref.subnet : nil
+        end
+
+        def get_subnet(address)
+          find_subnet(address) || raise(::Proxy::DHCP::SubnetNotFound, "No such subnet: #{address}")
+        end
+
+        def all_hosts(network)
+          ref = subnet_ref(network)
+          reservations(ref).filter_map { |r| reservation_record(ref, r) }
+        end
+
+        def all_leases(network)
+          ref = subnet_ref(network)
+          data = client.get(server_path(ref, 'leases'), 'subnet' => ref.id)
+          logger.warn("dcdash: subnet #{ref.prefix} has more leases than dcdash returns") if data['truncated']
+          data['leases'].filter_map { |l| lease_record(ref, l) }
+        rescue Proxy::Dcdash::Error => e
+          raise ::Proxy::DHCP::Error, e.message
+        end
+
+        def find_records_by_ip(network, ip)
+          ref = subnet_ref(network)
+          hosts = all_hosts(network).select { |r| r.ip == ip }
+          return hosts unless hosts.empty?
+
+          search_leases(ref, 'ip', ip).select { |l| l.ip == ip }.first(1)
+        end
+
+        def find_record_by_mac(network, mac)
+          ref = subnet_ref(network)
+          mac = mac.to_s.downcase
+          all_hosts(network).find { |r| r.mac == mac } ||
+            search_leases(ref, 'hw-address', mac).find { |l| l.mac == mac }
+        end
+
+        def find_ip_by_mac_address_and_range(subnet, mac, from_address, to_address)
+          r = find_record_by_mac(subnet.network, mac)
+          return nil unless r && (IPAddr.new(from_address)..IPAddr.new(to_address)).cover?(IPAddr.new(r.ip))
+
+          logger.debug("dcdash: found the DHCP record #{r}, reusing its address")
+          r.ip
+        end
+
+        # find_similar_records returns the reservations with the address or the MAC address.
+        def find_similar_records(network, ip, mac)
+          mac = mac.to_s.downcase
+          all_hosts(network).select { |r| r.ip == ip || r.mac == mac }
+        end
+
+        def add_record(options = {})
+          related_macs = options.delete('related_macs') || []
+          name, ip, mac, network, opts = clean_up_add_record_parameters(options)
+          mac = validate_mac(mac)
+          validate_ip(ip, 4)
+          raise ::Proxy::DHCP::Error, 'Must provide hostname' unless name
+          raise ::Proxy::DHCP::Error, 'DHCP implementation does not support Vendor Options' if vendor_options_included?(opts)
+
+          ref = subnet_ref(network)
+          hostname = (opts[:hostname] || name).to_s.downcase.chomp('.')
+          next_server = next_server_address(opts[:nextServer])
+          filename = opts[:filename].to_s
+          wanted = { :hostname => hostname, :nextServer => next_server, :filename => filename }
+
+          similar = find_similar_records(network, ip, mac).reject { |r| related_macs.include?(r.mac) }
+          if similar.size == 1 && similar.first.ip == ip && similar.first.mac == mac && same?(similar.first, wanted)
+            logger.debug("dcdash: the DHCP reservation #{similar.first} exists already")
+            raise ::Proxy::DHCP::AlreadyExists
+          end
+          raise ::Proxy::DHCP::Collision, "Record #{network}/#{ip} already exists" unless similar.empty?
+
+          client.post(server_path(ref, 'reservations'),
+                      'subnetId' => ref.id, 'identifierType' => 'hw-address', 'identifier' => mac,
+                      'ipAddresses' => [ip], 'hostname' => hostname, 'nextServer' => next_server,
+                      'bootFileName' => filename)
+          logger.info("dcdash: added the DHCP reservation #{hostname} (#{ip} / #{mac}) on #{ref.server}")
+          ::Proxy::DHCP::Reservation.new(name, ip, mac, ref.subnet, record_options(hostname, next_server, filename))
+        rescue Proxy::Dcdash::Error => e
+          # Kea refuses a reservation for an address or MAC address that is reserved already.
+          raise ::Proxy::DHCP::Collision, e.message if e.code == 'rejected'
+
+          raise ::Proxy::DHCP::Error, e.message
+        end
+
+        def del_record(record)
+          if record.is_a?(::Proxy::DHCP::Lease)
+            logger.debug("dcdash: #{record} is a lease, not deleting it")
+            return nil
+          end
+
+          ref = subnet_ref(record.subnet_address)
+          found = reservations(ref).find do |r|
+            r['identifierType'] == 'hw-address' && r['identifier'].to_s.casecmp?(record.mac)
+          end
+          return nil if found.nil?
+          raise ::Proxy::DHCP::Error, "The reservation #{record} is in Kea's configuration file and can't be deleted" if found['readOnly']
+
+          client.delete("#{server_path(ref, 'reservations')}/#{Proxy::Dcdash::Client.escape(found['id'])}",
+                        'version' => found['version'])
+          logger.info("dcdash: deleted the DHCP reservation #{record} on #{ref.server}")
+          nil
+        rescue Proxy::Dcdash::Error => e
+          return nil if e.not_found?
+
+          raise ::Proxy::DHCP::Error, e.message
+        end
+
+        private
+
+        def subnet_ref(network)
+          ref = catalog.find(network)
+          raise ::Proxy::DHCP::SubnetNotFound, "No such subnet: #{network}" if ref.nil? || !managed?(ref.subnet)
+
+          ref
+        end
+
+        # managed? tells whether the setting subnets (network/netmask) allows a subnet.
+        def managed?(subnet)
+          managed_subnet?("#{subnet.network}/#{subnet.netmask}")
+        end
+
+        def server_path(ref, what)
+          "/api/v1/dhcp/servers/#{Proxy::Dcdash::Client.escape(ref.server)}/#{what}"
+        end
+
+        def reservations(ref)
+          client.get(server_path(ref, 'reservations'), 'subnet' => ref.id)['reservations']
+        rescue Proxy::Dcdash::Error => e
+          raise ::Proxy::DHCP::Error, e.message
+        end
+
+        def search_leases(ref, key, value)
+          client.get(server_path(ref, 'leases'), 'by' => key, 'q' => value)['leases'].filter_map do |l|
+            l['subnetId'] == ref.id ? lease_record(ref, l) : nil
+          end
+        rescue Proxy::Dcdash::Error => e
+          logger.debug("dcdash: lease search #{key}=#{value} on #{ref.server}: #{e.message}")
+          []
+        end
+
+        def record_options(hostname, next_server, filename)
+          opts = { :hostname => hostname }
+          opts[:nextServer] = next_server unless next_server.to_s.empty?
+          opts[:filename] = filename unless filename.to_s.empty?
+          opts
+        end
+
+        def same?(record, wanted)
+          record.options[:hostname].to_s.casecmp?(wanted[:hostname]) &&
+            record.options[:nextServer].to_s == wanted[:nextServer].to_s &&
+            record.options[:filename].to_s == wanted[:filename].to_s
+        end
+
+        # reservation_record converts a dcdash reservation; those without a MAC address or an
+        # IPv4 address aren't host reservations Foreman knows.
+        def reservation_record(ref, r)
+          return nil unless r['identifierType'] == 'hw-address'
+
+          ip = Array(r['ipAddresses']).find { |a| valid_ip4?(a) }
+          return nil if ip.nil?
+
+          hostname = r['hostname'].to_s
+          opts = record_options(hostname, r['nextServer'], r['bootFileName'])
+          opts.delete(:hostname) if hostname.empty?
+          opts[:deleteable] = !r['readOnly']
+          ::Proxy::DHCP::Reservation.new(hostname.empty? ? ip : hostname, ip, r['identifier'].to_s.downcase, ref.subnet, opts)
+        rescue ::Proxy::Validations::Error => e
+          logger.debug("dcdash: ignoring the reservation #{r['identifier']}: #{e.message}")
+          nil
+        end
+
+        def lease_record(ref, l)
+          return nil if l['hwAddress'].to_s.empty? || !valid_ip4?(l['ipAddress'].to_s)
+
+          ends = Time.parse(l['expires'])
+          starts = ends - l['validLifetime'].to_i
+          opts = l['hostname'].to_s.empty? ? {} : { :hostname => l['hostname'] }
+          ::Proxy::DHCP::Lease.new(l['hostname'], l['ipAddress'], l['hwAddress'].downcase, ref.subnet, starts, ends,
+                                   LEASE_STATES.fetch(l['state'], l['state']), opts)
+        rescue ::Proxy::Validations::Error, ArgumentError => e
+          logger.debug("dcdash: ignoring the lease of #{l['ipAddress']}: #{e.message}")
+          nil
+        end
+
+        # next_server_address returns the IPv4 address of Foreman's next server, which can be a
+        # host name (the TFTP server name of the smart proxy).
+        def next_server_address(value)
+          value = value.to_s.strip
+          return value if value.empty? || valid_ip4?(value)
+
+          Resolv.getaddresses(value).find { |a| valid_ip4?(a) } ||
+            raise(::Proxy::DHCP::Error, "The next server #{value} has no IPv4 address")
+        end
+      end
+    end
+  end
+end
