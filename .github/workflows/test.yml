@@ -42,8 +42,8 @@ jobs:
           bundler-cache: true
       - run: bundle exec rake test
 
-  gem:
-    name: Build gem
+  packages:
+    name: Gem and packages
     needs: [rubocop, test]
     runs-on: ubuntu-latest
     steps:
@@ -51,9 +51,10 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
-      - run: gem build smart_proxy_dcdash.gemspec
+      - name: Build the gem, the .deb and the .rpm
+        run: scripts/packages.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: smart_proxy_dcdash-gem
-          path: smart_proxy_dcdash-*.gem
+          name: smart_proxy_dcdash
+          path: pkg/*
           retention-days: 7

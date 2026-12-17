@@ -24,19 +24,35 @@ audit log apply to them, the same as to changes made in the dcdash UI.
 
 ## Installation
 
-The gem is not on rubygems.org. Each release on GitHub has the gem attached. Download it and
-install it into the Ruby that the smart proxy runs with:
+Each release on GitHub has a `.deb` and an `.rpm` package and the gem attached; the gem is
+also on [rubygems.org](https://rubygems.org/gems/smart_proxy_dcdash). Use one of them and
+restart the smart proxy afterwards.
+
+**Packages** (Foreman's packaged smart proxy on Debian/Ubuntu or EL). They install the gem
+where the system Ruby finds it, `bundler.d/dcdash.rb` into
+`/usr/share/foreman-proxy/bundler.d/` and the example settings as
+`/etc/foreman-proxy/settings.d/*_dcdash.yml.example`:
 
 ```sh
-curl -LO https://github.com/joernott/dcdash-foreman_proxy/releases/download/v0.1.0/smart_proxy_dcdash-0.1.0.gem
-gem install --local smart_proxy_dcdash-0.1.0.gem
+# Debian, Ubuntu
+curl -LO https://github.com/joernott/dcdash-foreman_proxy/releases/download/v0.1.0/ruby-smart-proxy-dcdash_0.1.0_all.deb
+apt install ./ruby-smart-proxy-dcdash_0.1.0_all.deb
+# EL
+dnf install https://github.com/joernott/dcdash-foreman_proxy/releases/download/v0.1.0/rubygem-smart_proxy_dcdash-0.1.0-1.noarch.rpm
 ```
 
-To build the gem yourself, use `gem build smart_proxy_dcdash.gemspec`.
+**Gem**: install it into the Ruby that the smart proxy runs with, then copy
+[bundler.d/dcdash.rb](bundler.d/dcdash.rb) to the smart proxy's `bundler.d` directory (for
+example `/usr/share/foreman-proxy/bundler.d/`):
 
-Then tell the smart proxy's bundler to load the gem. Copy [bundler.d/dcdash.rb](bundler.d/dcdash.rb)
-to the smart proxy's `bundler.d` directory, for example `/usr/share/foreman-proxy/bundler.d/`
-on packaged installations, and restart the smart proxy.
+```sh
+gem install smart_proxy_dcdash
+```
+
+Don't combine both: remove a gem installed with `gem install` before installing a package.
+
+To build the gem and the packages yourself, run `scripts/packages.sh` (it needs Ruby, and nfpm
+or docker/podman); the files are in `pkg/`.
 
 ## Setting up dcdash
 
@@ -172,6 +188,13 @@ bundle exec rubocop
 
 Without a local Ruby, `scripts/test.sh` runs both in a `ruby:3.3` container (docker or
 podman).
+
+**Releases:** set `VERSION` in `lib/smart_proxy_dcdash/version.rb` and the date of the
+version in `CHANGELOG.md`, then push the tag `v<version>`. The workflow `release.yml` runs the
+tests, builds the gem and the packages, creates the GitHub release with the notes from
+`CHANGELOG.md` and pushes the gem to rubygems.org (secret `RUBYGEMS_TOKEN`, an API key with the
+scope *Push rubygem*). Dependabot keeps the gems of the `Gemfile` and the GitHub Actions up to
+date; the nfpm image in `scripts/packages.sh` is updated by hand.
 
 ## License
 

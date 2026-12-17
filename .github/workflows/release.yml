@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes a release when a version tag (v*) is pushed: runs the tests, builds the gem
-# and attaches it to a GitHub release with the notes from CHANGELOG.md. The tag must match
-# Proxy::Dcdash::VERSION (tag v0.1.0 for version 0.1.0).
+# Publishes a release when a version tag (v*) is pushed: runs the tests, builds the gem and
+# the .deb and .rpm packages, attaches them to a GitHub release with the notes from
+# CHANGELOG.md and pushes the gem to rubygems.org. The tag must match Proxy::Dcdash::VERSION
+# (tag v0.1.0 for version 0.1.0). The jobs github and rubygems can be re-run on their own.
 on:
   push:
     tags: ["v*"]
@@ -15,35 +16,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: Tag matches the gem version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          version=$(sed -n "s/^ *VERSION = '\(.*\)'.*/\1/p" lib/smart_proxy_dcdash/version.rb)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match the gem version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Tests, then the gem and the packages as the artifact smart_proxy_dcdash.
   test:
+    needs: [version]
     uses: ./.github/workflows/test.yml
 
-  release:
-    name: Gem and GitHub release
-    needs: [test]
+  github:
+    name: GitHub release
+    needs: [version, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub release
     steps:
       - uses: actions/checkout@v7
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/download-artifact@v8
         with:
-          ruby-version: '3.3'
-      - name: Tag matches the gem version
-        run: |
-          version=$(ruby -Ilib -e 'require "smart_proxy_dcdash/version"; print Proxy::Dcdash::VERSION')
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME doesn't match the gem version $version"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          name: smart_proxy_dcdash
+          path: pkg
       - name: Release notes from CHANGELOG.md
-        run: scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/release-notes.md"
-      - name: Build gem
-        run: gem build smart_proxy_dcdash.gemspec
+        run: scripts/release-notes.sh "${{ needs.version.outputs.version }}" > "$RUNNER_TEMP/release-notes.md"
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "smart_proxy_dcdash-$VERSION.gem" \
+          gh release create "$GITHUB_REF_NAME" pkg/* \
             --title "smart_proxy_dcdash $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag
+
+  rubygems:
+    name: Push to rubygems.org
+    needs: [version, github]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: smart_proxy_dcdash
+          path: pkg
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: gem push
+        env:
+          # An API key with the scope "Push rubygem" and without MFA of its own (the account's
+          # MFA level "UI and gem signin"): the gemspec requires MFA, which such a key meets.
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_TOKEN }}
+        run: gem push "pkg/smart_proxy_dcdash-${{ needs.version.outputs.version }}.gem"

@@ -17,3 +17,6 @@ All notable changes are documented here. The format follows
 - dhcp_dcdash: the setting `:next_server` (`foreman`, `local`, `none`) chooses the next server
   of new reservations; `local` uses the smart proxy's own address in the host's subnet.
 - Needs dcdash 0.12 (API tokens for the REST API).
+- Packages: a `.deb` (`ruby-smart-proxy-dcdash`) and an `.rpm` (`rubygem-smart_proxy_dcdash`)
+  that install the gem for the system Ruby, the `bundler.d` file of the smart proxy and the
+  example settings. Releases attach them and the gem, and push the gem to rubygems.org.

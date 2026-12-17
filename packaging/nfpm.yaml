@@ -1,0 +1,48 @@
+# nfpm configuration of the .deb and .rpm packages, used by scripts/packages.sh. The gem is
+# installed into a directory that the system Ruby searches for gems (@GEM_DIR@), the
+# bundler.d file makes the smart proxy load it.
+#
+# scripts/packages.sh replaces @VERSION@, @PKG_NAME@, @GEM_DIR@ (installed gem: gems/ and
+# specifications/) and @DEPENDS@ (package the smart proxy comes in).
+name: "@PKG_NAME@"
+version: "@VERSION@"
+arch: all
+platform: linux
+section: ruby
+priority: optional
+maintainer: Jörn Ott
+vendor: dcdash
+homepage: https://github.com/joernott/dcdash-foreman_proxy
+license: GPL-3.0-or-later
+description: |
+  DNS and DHCP providers for the Foreman smart proxy that use dcdash.
+  dns_dcdash and dhcp_dcdash manage DNS records (Cloudflare, bind9, Active Directory)
+  and Kea host reservations through the REST API of dcdash.
+depends:
+  - "@DEPENDS@"
+
+contents:
+  - src: ./pkg/stage/@PKG_NAME@/gems
+    dst: "@GEM_DIR@/gems"
+    type: tree
+  - src: ./pkg/stage/@PKG_NAME@/specifications
+    dst: "@GEM_DIR@/specifications"
+    type: tree
+  - src: ./bundler.d/dcdash.rb
+    dst: /usr/share/foreman-proxy/bundler.d/dcdash.rb
+    file_info:
+      mode: 0644
+  - src: ./config/dns_dcdash.yml.example
+    dst: /etc/foreman-proxy/settings.d/dns_dcdash.yml.example
+    file_info:
+      mode: 0644
+  - src: ./config/dhcp_dcdash.yml.example
+    dst: /etc/foreman-proxy/settings.d/dhcp_dcdash.yml.example
+    file_info:
+      mode: 0644
+  - src: ./README.md
+    dst: /usr/share/doc/@PKG_NAME@/README.md
+  - src: ./CHANGELOG.md
+    dst: /usr/share/doc/@PKG_NAME@/CHANGELOG.md
+  - src: ./LICENSE
+    dst: /usr/share/doc/@PKG_NAME@/LICENSE
