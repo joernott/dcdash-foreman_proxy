@@ -28,7 +28,8 @@ module Proxy
             ::Proxy::DHCP::Dcdash::Provider.new(container.get_dependency(:dcdash_client),
                                                 container.get_dependency(:dcdash_subnets),
                                                 settings[:subnets],
-                                                container.get_dependency(:unused_ips))
+                                                container.get_dependency(:unused_ips),
+                                                next_server: settings[:next_server])
           end)
         end
       end

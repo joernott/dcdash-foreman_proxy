@@ -1,3 +1,4 @@
+| `:next_server` | `foreman` | Next server of new reservations: `foreman` (Foreman's TFTP server), `local` (the smart proxy's own address in the host's subnet, Foreman's if it has none there) or `none` (no next server: Kea's default applies) |
 # smart_proxy_dcdash
 
 DNS and DHCP providers for [Foreman's smart proxy](https://github.com/theforeman/smart-proxy) that
@@ -150,7 +151,9 @@ first server is used for it.
   shown to Foreman. Reservations by client ID or DUID are left alone.
 - **Boot options:** Foreman's `nextServer` and `filename` are stored in the reservation's
   next-server and boot-file-name fields. A next server given as a host name is resolved to its
-  IPv4 address.
+  IPv4 address. Foreman knows one TFTP server name per smart proxy; on a smart proxy with an
+  address in each subnet, `:next_server: local` lets hosts load their boot files from the
+  address in their own subnet.
 - **Free addresses** (`unused_ip`) are chosen from the reservations and leases in dcdash. The
   smart proxy may also ping candidate addresses (its `ping_free_ip` setting).
 - **Leases** can't be deleted. Reservations from Kea's configuration file are read-only in

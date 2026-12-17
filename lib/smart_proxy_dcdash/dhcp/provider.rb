@@ -4,6 +4,7 @@
 
 require 'ipaddr'
 require 'resolv'
+require 'socket'
 require 'time'
 require 'dhcp_common/server'
 
@@ -20,11 +21,24 @@ module Proxy
         LEASE_STATES = { 'assigned' => 'active', 'declined' => 'abandoned', 'expired' => 'free',
                          'released' => 'free' }.freeze
 
-        attr_reader :client, :catalog
+        # NEXT_SERVER_MODES are the values of the setting :next_server.
+        NEXT_SERVER_MODES = %w[foreman local none].freeze
 
-        def initialize(client, catalog, managed_subnets, free_ips)
+        attr_reader :client, :catalog, :next_server_mode
+
+        # next_server: "foreman" stores Foreman's next server, "local" the smart proxy's own
+        # address in the host's subnet (Foreman's if it has none there), "none" no next server
+        # (Kea's default applies). local_addresses returns this host's IPv4 addresses (tests).
+        def initialize(client, catalog, managed_subnets, free_ips, next_server: 'foreman',
+                       local_addresses: -> { Socket.ip_address_list.select(&:ipv4?).map(&:ip_address) })
           @client = client
           @catalog = catalog
+          @next_server_mode = next_server.to_s.empty? ? 'foreman' : next_server.to_s
+          unless NEXT_SERVER_MODES.include?(@next_server_mode)
+            raise ArgumentError, "dcdash: next_server must be one of #{NEXT_SERVER_MODES.join(', ')}, not #{next_server}"
+          end
+
+          @local_addresses = local_addresses
           super('dcdash', managed_subnets, nil, free_ips)
         end
 
@@ -94,7 +108,7 @@ module Proxy
 
           ref = subnet_ref(network)
           hostname = (opts[:hostname] || name).to_s.downcase.chomp('.')
-          next_server = next_server_address(opts[:nextServer])
+          next_server = next_server_for(ref, opts[:nextServer])
           filename = opts[:filename].to_s
           wanted = { :hostname => hostname, :nextServer => next_server, :filename => filename }
 
@@ -215,6 +229,24 @@ module Proxy
                                    LEASE_STATES.fetch(l['state'], l['state']), opts)
         rescue ::Proxy::Validations::Error, ArgumentError => e
           logger.debug("dcdash: ignoring the lease of #{l['ipAddress']}: #{e.message}")
+          nil
+        end
+
+        # next_server_for returns the next server to store for a reservation in ref's subnet,
+        # following the setting :next_server.
+        def next_server_for(ref, value)
+          case next_server_mode
+          when 'none' then ''
+          when 'local' then local_address(ref) || next_server_address(value)
+          else next_server_address(value)
+          end
+        end
+
+        # local_address returns the smart proxy's own IPv4 address in ref's subnet, or nil.
+        def local_address(ref)
+          @local_addresses.call.find { |a| ref.subnet.include?(a) }
+        rescue SocketError, SystemCallError => e
+          logger.warn("dcdash: cannot list the local addresses: #{e.message}")
           nil
         end
 

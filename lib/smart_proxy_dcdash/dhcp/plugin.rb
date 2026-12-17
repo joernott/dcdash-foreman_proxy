@@ -11,7 +11,7 @@ module Proxy
         plugin :dhcp_dcdash, ::Proxy::Dcdash::VERSION
 
         default_settings :servers => [], :timeout => 30, :subnet_cache_seconds => 60,
-                         :blacklist_duration_minutes => 30
+                         :blacklist_duration_minutes => 30, :next_server => 'foreman'
 
         requires :dhcp, '>= 3.0'
         validate :url, url: true

@@ -30,3 +30,7 @@
 
 # How long an address suggested by unused_ip isn't suggested again, in minutes.
 #:blacklist_duration_minutes: 30
+
+# Next server of new reservations: foreman (Foreman's TFTP server), local (this smart
+# proxy's address in the host's subnet) or none (Kea's default applies).
+#:next_server: foreman

@@ -117,6 +117,45 @@ class DhcpProviderTest < Test::Unit::TestCase
     assert_requested stub
   end
 
+  def local_provider(mode, addresses)
+    Proxy::DHCP::Dcdash::Provider.new(client, @catalog, [], Proxy::DHCP::FreeIps.new(60),
+                                      next_server: mode, local_addresses: -> { addresses })
+  end
+
+  def test_add_record_next_server_local
+    stub_reservations([])
+    stub = stub_request(:post, api("#{A}/reservations")).with(body: hash_including('nextServer' => '192.0.2.4'))
+                                                        .to_return(json({}, 201))
+    @provider = local_provider('local', ['127.0.0.1', '198.51.100.4', '192.0.2.4'])
+    record = add('nextServer' => '198.51.100.4', 'filename' => 'grub2/shimx64.efi')
+    assert_requested stub
+    assert_equal '192.0.2.4', record.options[:nextServer]
+  end
+
+  def test_add_record_next_server_local_falls_back_to_foreman
+    stub_reservations([])
+    stub = stub_request(:post, api("#{A}/reservations")).with(body: hash_including('nextServer' => '198.51.100.4'))
+                                                        .to_return(json({}, 201))
+    @provider = local_provider('local', ['127.0.0.1', '198.51.100.4'])
+    add('nextServer' => '198.51.100.4')
+    assert_requested stub
+  end
+
+  def test_add_record_next_server_none
+    stub_reservations([])
+    stub = stub_request(:post, api("#{A}/reservations")).with(body: hash_including('nextServer' => ''))
+                                                        .to_return(json({}, 201))
+    @provider = local_provider('none', [])
+    record = add('nextServer' => '198.51.100.4')
+    assert_requested stub
+    assert_nil record.options[:nextServer]
+  end
+
+  def test_next_server_mode_is_checked
+    assert_raise(ArgumentError) { local_provider('subnet', []) }
+    assert_equal 'foreman', local_provider(nil, []).next_server_mode
+  end
+
   def test_add_record_exists_already
     stub_reservations([reservation('r1', MAC, '192.0.2.20', 'hostname' => 'new.example.com')])
     assert_raise(Proxy::DHCP::AlreadyExists) { add }
@@ -201,7 +240,8 @@ end
 
 class DhcpPluginConfigurationTest < Test::Unit::TestCase
   def test_default_settings
-    assert_equal({ :servers => [], :timeout => 30, :subnet_cache_seconds => 60, :blacklist_duration_minutes => 30 },
+    assert_equal({ :servers => [], :timeout => 30, :subnet_cache_seconds => 60, :blacklist_duration_minutes => 30,
+                   :next_server => 'foreman' },
                  Proxy::DHCP::Dcdash::Plugin.default_settings)
   end
 

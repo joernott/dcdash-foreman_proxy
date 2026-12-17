@@ -14,4 +14,6 @@ All notable changes are documented here. The format follows
   zone of any dcdash DNS provider (Cloudflare, bind9, Active Directory).
 - dhcp_dcdash: subnets, reservations and leases of Kea servers through dcdash; create and
   delete host reservations with next-server and boot file name.
+- dhcp_dcdash: the setting `:next_server` (`foreman`, `local`, `none`) chooses the next server
+  of new reservations; `local` uses the smart proxy's own address in the host's subnet.
 - Needs dcdash 0.12 (API tokens for the REST API).
