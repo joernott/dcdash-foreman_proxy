@@ -123,7 +123,8 @@ module Proxy
                       'subnetId' => ref.id, 'identifierType' => 'hw-address', 'identifier' => mac,
                       'ipAddresses' => [ip], 'hostname' => hostname, 'nextServer' => next_server,
                       'bootFileName' => filename)
-          logger.info("dcdash: added the DHCP reservation #{hostname} (#{ip} / #{mac}) on #{ref.server}")
+          logger.info("dcdash: added the DHCP reservation #{hostname} (#{ip} / #{mac}) on #{ref.server}, " \
+                      "next server #{next_server.empty? ? '-' : next_server}, boot file #{filename.empty? ? '-' : filename}")
           ::Proxy::DHCP::Reservation.new(name, ip, mac, ref.subnet, record_options(hostname, next_server, filename))
         rescue Proxy::Dcdash::Error => e
           # Kea refuses a reservation for an address or MAC address that is reserved already.
@@ -237,7 +238,10 @@ module Proxy
         def next_server_for(ref, value)
           case next_server_mode
           when 'none' then ''
-          when 'local' then local_address(ref) || next_server_address(value)
+          when 'local'
+            local = local_address(ref)
+            logger.warn("dcdash: no own address in #{ref.prefix}, using Foreman's next server #{value}") if local.nil?
+            local || next_server_address(value)
           else next_server_address(value)
           end
         end
