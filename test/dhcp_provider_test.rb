@@ -151,6 +151,51 @@ class DhcpProviderTest < Test::Unit::TestCase
     assert_nil record.options[:nextServer]
   end
 
+  HTTP_BOOT = 'http://boot.example.com:8000/httpboot/host-config/aa-bb-cc-dd-ee-ff/grub2/boot.efi'
+
+  def add_http_boot(expected_file)
+    stub_reservations([])
+    stub = stub_request(:post, api("#{A}/reservations")).with(body: hash_including('bootFileName' => expected_file))
+                                                        .to_return(json({}, 201))
+    record = add('nextServer' => '198.51.100.4', 'filename' => HTTP_BOOT)
+    assert_requested stub
+    assert_equal expected_file, record.options[:filename]
+  end
+
+  def test_http_boot_file_gets_the_local_address
+    Resolv.stubs(:getaddresses).with('boot.example.com').returns(['2001:db8::4', '198.51.100.4'])
+    @provider = local_provider('local', ['127.0.0.1', '198.51.100.4', '192.0.2.4'])
+    add_http_boot('http://192.0.2.4:8000/httpboot/host-config/aa-bb-cc-dd-ee-ff/grub2/boot.efi')
+  end
+
+  def test_http_boot_file_on_another_server_gets_its_address
+    Resolv.stubs(:getaddresses).with('boot.example.com').returns(['203.0.113.8'])
+    @provider = local_provider('local', ['127.0.0.1', '198.51.100.4', '192.0.2.4'])
+    add_http_boot('http://203.0.113.8:8000/httpboot/host-config/aa-bb-cc-dd-ee-ff/grub2/boot.efi')
+  end
+
+  def test_http_boot_file_gets_the_resolved_address_in_foreman_mode
+    Resolv.stubs(:getaddresses).with('boot.example.com').returns(['198.51.100.4'])
+    @provider = local_provider('foreman', ['198.51.100.4', '192.0.2.4'])
+    add_http_boot('http://198.51.100.4:8000/httpboot/host-config/aa-bb-cc-dd-ee-ff/grub2/boot.efi')
+  end
+
+  def test_http_boot_file_without_ipv4_address_is_kept
+    Resolv.stubs(:getaddresses).with('boot.example.com').returns(['2001:db8::4'])
+    @provider = local_provider('foreman', [])
+    add_http_boot(HTTP_BOOT)
+  end
+
+  def test_boot_file_rewrite_leaves_other_names_alone
+    Resolv.expects(:getaddresses).never
+    @provider = local_provider('local', ['192.0.2.4'])
+    ref = @provider.send(:subnet_ref, '192.0.2.0')
+    ['grub2/grubx64.efi', 'https://boot.example.com:8443/httpboot/grub2/boot.efi',
+     'http://192.0.2.9:8000/httpboot/grub2/boot.efi', ''].each do |file|
+      assert_equal file, @provider.send(:boot_file_for, ref, file)
+    end
+  end
+
   def test_next_server_mode_is_checked
     assert_raise(ArgumentError) { local_provider('subnet', []) }
     assert_equal 'foreman', local_provider(nil, []).next_server_mode
@@ -243,6 +288,10 @@ class DhcpPluginConfigurationTest < Test::Unit::TestCase
     assert_equal({ :servers => [], :timeout => 30, :subnet_cache_seconds => 60, :blacklist_duration_minutes => 30,
                    :next_server => 'foreman' },
                  Proxy::DHCP::Dcdash::Plugin.default_settings)
+  end
+
+  def test_capabilities
+    assert_equal %w[dhcp_filename_ipv4 dhcp_filename_hostname], Proxy::DHCP::Dcdash::Plugin.capabilities
   end
 
   def test_wiring

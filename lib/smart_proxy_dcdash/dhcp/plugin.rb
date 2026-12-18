@@ -10,6 +10,11 @@ module Proxy
       class Plugin < ::Proxy::Provider
         plugin :dhcp_dcdash, ::Proxy::Dcdash::VERSION
 
+        # Foreman may pass a host name as next server (like the ISC provider, the provider
+        # resolves it to an IPv4 address) and a URL with a host name as boot file (HTTP boot).
+        capability 'dhcp_filename_ipv4'
+        capability 'dhcp_filename_hostname'
+
         default_settings :servers => [], :timeout => 30, :subnet_cache_seconds => 60,
                          :blacklist_duration_minutes => 30, :next_server => 'foreman'
 

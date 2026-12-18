@@ -24,6 +24,9 @@ module Proxy
         # NEXT_SERVER_MODES are the values of the setting :next_server.
         NEXT_SERVER_MODES = %w[foreman local none].freeze
 
+        # HTTP_BOOT_URL matches an HTTP boot file name: scheme, host, optional port and path.
+        HTTP_BOOT_URL = %r{\A(http://)([^/:\[\]]+)(:\d+)?(/.*)?\z}i.freeze
+
         attr_reader :client, :catalog, :next_server_mode
 
         # next_server: "foreman" stores Foreman's next server, "local" the smart proxy's own
@@ -109,7 +112,7 @@ module Proxy
           ref = subnet_ref(network)
           hostname = (opts[:hostname] || name).to_s.downcase.chomp('.')
           next_server = next_server_for(ref, opts[:nextServer])
-          filename = opts[:filename].to_s
+          filename = boot_file_for(ref, opts[:filename].to_s)
           wanted = { :hostname => hostname, :nextServer => next_server, :filename => filename }
 
           similar = find_similar_records(network, ip, mac).reject { |r| related_macs.include?(r.mac) }
@@ -249,6 +252,40 @@ module Proxy
         # local_address returns the smart proxy's own IPv4 address in ref's subnet, or nil.
         def local_address(ref)
           @local_addresses.call.find { |a| ref.subnet.include?(a) }
+        rescue SocketError, SystemCallError => e
+          logger.warn("dcdash: cannot list the local addresses: #{e.message}")
+          nil
+        end
+
+        # boot_file_for returns the boot file name to store for a reservation in ref's subnet.
+        # UEFI HTTP boot clients (the firmware and GRUB's UEFI HTTP driver) often can't resolve
+        # host names, so the host of an http:// URL becomes an IPv4 address: the smart proxy's
+        # own address in the subnet if the name points to this smart proxy and the setting
+        # :next_server is "local", else the name's address. https:// URLs keep their name for
+        # the certificate check; a name without an IPv4 address stays as it is.
+        def boot_file_for(ref, filename)
+          m = HTTP_BOOT_URL.match(filename)
+          return filename if m.nil? || valid_ip4?(m[2])
+
+          addresses = Resolv.getaddresses(m[2]).select { |a| valid_ip4?(a) }
+          address = local_boot_address(ref, addresses) || addresses.first
+          if address.nil?
+            logger.warn("dcdash: the boot server #{m[2]} has no IPv4 address, keeping the boot file #{filename}")
+            return filename
+          end
+
+          "#{m[1]}#{address}#{m[3]}#{m[4]}"
+        end
+
+        # local_boot_address returns the smart proxy's own address in ref's subnet if the setting
+        # :next_server is "local" and one of addresses belongs to this smart proxy.
+        def local_boot_address(ref, addresses)
+          return nil unless next_server_mode == 'local'
+
+          own = @local_addresses.call
+          return nil if (own & addresses).empty?
+
+          local_address(ref)
         rescue SocketError, SystemCallError => e
           logger.warn("dcdash: cannot list the local addresses: #{e.message}")
           nil

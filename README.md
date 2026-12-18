@@ -1,4 +1,3 @@
-| `:next_server` | `foreman` | Next server of new reservations: `foreman` (Foreman's TFTP server), `local` (the smart proxy's own address in the host's subnet, Foreman's if it has none there) or `none` (no next server: Kea's default applies) |
 # smart_proxy_dcdash
 
 DNS and DHCP providers for [Foreman's smart proxy](https://github.com/theforeman/smart-proxy) that
@@ -142,6 +141,7 @@ token's role may read. If several providers have that zone (split DNS), the firs
 | `:servers` | all | dcdash DHCP servers to use, in order of preference |
 | `:subnet_cache_seconds` | `60` | How long the list of subnets is cached |
 | `:blacklist_duration_minutes` | `30` | How long a suggested free address isn't suggested again |
+| `:next_server` | `foreman` | Next server of new reservations: `foreman` (Foreman's TFTP server), `local` (the smart proxy's own address in the host's subnet, Foreman's if it has none there) or `none` (no next server: Kea's default applies) |
 
 If `:servers` is empty, the provider uses every DHCPv4 server the role may read, but only one
 server of each Kea HA pair (dcdash's `haGroup`). When two servers have the same subnet, the
@@ -170,6 +170,11 @@ first server is used for it.
   IPv4 address. Foreman knows one TFTP server name per smart proxy; on a smart proxy with an
   address in each subnet, `:next_server: local` lets hosts load their boot files from the
   address in their own subnet.
+- **HTTP boot:** UEFI firmware and GRUB's UEFI HTTP driver often can't resolve host names, so
+  the host of an `http://` boot file URL is replaced by an IPv4 address: with
+  `:next_server: local`, the smart proxy's own address in the host's subnet if the URL names
+  this smart proxy, else the name's IPv4 address. `https://` URLs keep their host name for the
+  certificate check.
 - **Free addresses** (`unused_ip`) are chosen from the reservations and leases in dcdash. The
   smart proxy may also ping candidate addresses (its `ping_free_ip` setting).
 - **Leases** can't be deleted. Reservations from Kea's configuration file are read-only in

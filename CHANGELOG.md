@@ -6,6 +6,18 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- dhcp_dcdash reports the capabilities `dhcp_filename_ipv4` and `dhcp_filename_hostname`, like
+  the ISC provider. Foreman no longer warns "DHCP proxy does not report dhcp_filename_ipv4 or
+  dhcp_filename_hostname capability" when it passes a host name as boot server (HTTP boot).
+- dhcp_dcdash: HTTP boot loaded GRUB, but GRUB couldn't fetch its configuration: the boot file
+  URL named the HTTP boot server by host name, which GRUB's UEFI HTTP driver rejects
+  (`EFI_INVALID_PARAMETER`). The host of an `http://` boot file URL is now an IPv4 address;
+  with `:next_server: local` the smart proxy's own address in the host's subnet.
+- README: the `:next_server` row was at the top of the file instead of in the DHCP settings
+  table.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
