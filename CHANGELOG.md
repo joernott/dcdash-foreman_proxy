@@ -6,6 +6,13 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- dhcp_dcdash: a boot file URL (UEFI HTTP boot) is stored as DHCP option 67 instead of the
+  `file` field. The Debian installer loads a URL in the `file` field as its preseed file and
+  stopped with "the preconfiguration file may be corrupt"; UEFI firmware prefers option 67.
+  Needs dcdash 0.12.1 for URL boot files; TFTP file names work with dcdash 0.12.0 as before.
+
 ## [0.1.1] - 2026-12-18
 
 ### Fixed

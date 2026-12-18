@@ -155,7 +155,7 @@ class DhcpProviderTest < Test::Unit::TestCase
 
   def add_http_boot(expected_file)
     stub_reservations([])
-    stub = stub_request(:post, api("#{A}/reservations")).with(body: hash_including('bootFileName' => expected_file))
+    stub = stub_request(:post, api("#{A}/reservations")).with(body: hash_including('bootFileOption' => expected_file))
                                                         .to_return(json({}, 201))
     record = add('nextServer' => '198.51.100.4', 'filename' => HTTP_BOOT)
     assert_requested stub
@@ -206,6 +206,27 @@ class DhcpProviderTest < Test::Unit::TestCase
     assert_raise(Proxy::DHCP::AlreadyExists) { add }
     assert_raise(Proxy::DHCP::Collision) { add('filename' => 'pxelinux.0') }
     assert_not_requested :post, api("#{A}/reservations")
+  end
+
+  def test_boot_file_option_reads_back_as_the_filename
+    url = 'http://192.0.2.4:8000/httpboot/grub2/grubx64.efi'
+    stub_reservations([reservation('r1', MAC, '192.0.2.20', 'hostname' => 'new.example.com', 'bootFileOption' => url)])
+    assert_equal url, @provider.find_record_by_mac('192.0.2.0', MAC).options[:filename]
+    # Foreman's own record, as stored before: no new reservation.
+    assert_raise(Proxy::DHCP::AlreadyExists) { add('filename' => url) }
+    assert_not_requested :post, api("#{A}/reservations")
+  end
+
+  def test_tftp_boot_file_stays_in_the_file_field
+    stub_reservations([])
+    stub = stub_request(:post, api("#{A}/reservations"))
+           .with do |r|
+             body = JSON.parse(r.body)
+             body['bootFileName'] == 'grub2/grubx64.efi' && !body.key?('bootFileOption')
+           end
+           .to_return(json({}, 201))
+    add('nextServer' => '192.0.2.5', 'filename' => 'grub2/grubx64.efi')
+    assert_requested stub
   end
 
   def test_add_record_collision

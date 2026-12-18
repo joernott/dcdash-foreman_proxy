@@ -175,6 +175,10 @@ first server is used for it.
   `:next_server: local`, the smart proxy's own address in the host's subnet if the URL names
   this smart proxy, else the name's IPv4 address. `https://` URLs keep their host name for the
   certificate check.
+  A boot file URL is stored as DHCP option 67 (dcdash's `bootFileOption`, always sent) instead
+  of the `file` field: UEFI firmware prefers option 67, and the Debian installer would load a
+  URL in the `file` field as its preseed file ("the preconfiguration file may be corrupt").
+  This needs dcdash 0.12.1; TFTP file names stay in the `file` field and work with 0.12.0.
 - **Free addresses** (`unused_ip`) are chosen from the reservations and leases in dcdash. The
   smart proxy may also ping candidate addresses (its `ping_free_ip` setting).
 - **Leases** can't be deleted. Reservations from Kea's configuration file are read-only in

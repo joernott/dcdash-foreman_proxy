@@ -27,6 +27,9 @@ module Proxy
         # HTTP_BOOT_URL matches an HTTP boot file name: scheme, host, optional port and path.
         HTTP_BOOT_URL = %r{\A(http://)([^/:\[\]]+)(:\d+)?(/.*)?\z}i.freeze
 
+        # URL_BOOT_FILE matches a boot file that is a URL (UEFI HTTP boot).
+        URL_BOOT_FILE = %r{\Ahttps?://}i.freeze
+
         attr_reader :client, :catalog, :next_server_mode
 
         # next_server: "foreman" stores Foreman's next server, "local" the smart proxy's own
@@ -122,10 +125,9 @@ module Proxy
           end
           raise ::Proxy::DHCP::Collision, "Record #{network}/#{ip} already exists" unless similar.empty?
 
-          client.post(server_path(ref, 'reservations'),
-                      'subnetId' => ref.id, 'identifierType' => 'hw-address', 'identifier' => mac,
-                      'ipAddresses' => [ip], 'hostname' => hostname, 'nextServer' => next_server,
-                      'bootFileName' => filename)
+          body = { 'subnetId' => ref.id, 'identifierType' => 'hw-address', 'identifier' => mac,
+                   'ipAddresses' => [ip], 'hostname' => hostname, 'nextServer' => next_server }
+          client.post(server_path(ref, 'reservations'), body.merge(boot_file_field(filename)))
           logger.info("dcdash: added the DHCP reservation #{hostname} (#{ip} / #{mac}) on #{ref.server}, " \
                       "next server #{next_server.empty? ? '-' : next_server}, boot file #{filename.empty? ? '-' : filename}")
           ::Proxy::DHCP::Reservation.new(name, ip, mac, ref.subnet, record_options(hostname, next_server, filename))
@@ -214,7 +216,8 @@ module Proxy
           return nil if ip.nil?
 
           hostname = r['hostname'].to_s
-          opts = record_options(hostname, r['nextServer'], r['bootFileName'])
+          file = r['bootFileName'].to_s.empty? ? r['bootFileOption'] : r['bootFileName']
+          opts = record_options(hostname, r['nextServer'], file)
           opts.delete(:hostname) if hostname.empty?
           opts[:deleteable] = !r['readOnly']
           ::Proxy::DHCP::Reservation.new(hostname.empty? ? ip : hostname, ip, r['identifier'].to_s.downcase, ref.subnet, opts)
@@ -255,6 +258,14 @@ module Proxy
         rescue SocketError, SystemCallError => e
           logger.warn("dcdash: cannot list the local addresses: #{e.message}")
           nil
+        end
+
+        # boot_file_field returns the dcdash field for a boot file: a URL goes into option 67
+        # (bootFileOption, dcdash 0.12.1), which UEFI firmware prefers to the file field, because
+        # the Debian installer loads a URL in the file field as its preseed file. Other names
+        # stay in the file field (bootFileName).
+        def boot_file_field(filename)
+          URL_BOOT_FILE.match?(filename) ? { 'bootFileOption' => filename } : { 'bootFileName' => filename }
         end
 
         # boot_file_for returns the boot file name to store for a reservation in ref's subnet.
