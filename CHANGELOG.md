@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-18
+
 ### Fixed
 
 - dhcp_dcdash: a boot file URL (UEFI HTTP boot) is stored as DHCP option 67 instead of the
