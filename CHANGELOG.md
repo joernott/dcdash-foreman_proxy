@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
 ### Fixed
 
 - dhcp_dcdash reports the capabilities `dhcp_filename_ipv4` and `dhcp_filename_hostname`, like
